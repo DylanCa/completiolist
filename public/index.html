@@ -4,42 +4,67 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Find which Steam games to 100% next, ranked by time to complete, achievement difficulty, ratings and your favourite tags.">
+  <meta name="theme-color" content="#0b0d12">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏆</text></svg>">
-  <title>What should I 100% next?</title>
+  <title>Completiolist: what should I 100% next?</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <header>
-    <h1>What should I 100% next?</h1>
-    <form id="profileForm" class="profile">
-      <input id="profile" type="text" placeholder="Steam profile URL, custom URL name or SteamID64" autocomplete="off" required>
-      <button type="submit">Find games</button>
+<body class="is-landing">
+  <div class="glow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Completiolist home">
+      <span class="logo">🏆</span><span>Completiolist</span>
+    </a>
+    <form id="profileForm" class="search" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 5.96 12.06l4.24 4.24-1.4 1.4-4.24-4.24A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"/></svg>
+      <input id="profile" type="text" placeholder="Steam profile URL, name or SteamID" autocomplete="off" spellcheck="false" required aria-label="Steam profile">
+      <button type="submit">Find my games</button>
     </form>
-    <p id="meta" class="muted">Your Steam profile and Game details need to be Public.</p>
-    <div id="loadbar" class="bar loadbar" hidden><span></span></div>
   </header>
 
+  <section class="hero">
+    <h1>What should you <span class="grad">100%</span> next?</h1>
+    <p>Enter your Steam profile. We look at your games, your achievements and what you like to play, then rank your backlog by how good a completion run each game would be.</p>
+  </section>
+  <p class="hero-hint">Your Steam profile and <b>Game details</b> must be public. <a href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noopener">Privacy settings ↗</a></p>
+
+  <section id="loading" class="loading" hidden>
+    <div class="steps">
+      <div class="step" data-step="profile"><i></i>Profile</div>
+      <div class="step" data-step="ach"><i></i>Your achievements</div>
+      <div class="step" data-step="games"><i></i>Game details</div>
+    </div>
+    <div class="progress"><span></span></div>
+    <p id="loadText" class="muted"></p>
+  </section>
+
+  <p id="error" class="error-box" hidden></p>
+
   <main id="results" hidden>
-    <section id="summary" class="panel"></section>
+    <section id="profileCard" class="profile-card"></section>
 
-    <section>
-      <h2>Your best games to 100%</h2>
-      <ol id="list" class="cards"></ol>
-      <button id="more" class="link">Show more</button>
+    <section class="list-head">
+      <h2>Your best picks to complete</h2>
+      <div class="seg" role="tablist" aria-label="Filter">
+        <button class="on" data-filter="all">All</button>
+        <button data-filter="started">In progress</button>
+        <button data-filter="short">Under 10 h</button>
+        <button data-filter="solo">No online</button>
+      </div>
     </section>
+    <ol id="list" class="games"></ol>
+    <button id="more" class="more">Show more</button>
 
-    <section>
-      <details>
-        <summary id="doneSummary">Completed games</summary>
-        <ul id="done" class="done"></ul>
-      </details>
+    <section class="done-section">
+      <h2 id="doneTitle">Completed</h2>
+      <ul id="done" class="trophies"></ul>
     </section>
   </main>
 
-  <footer class="muted">
-    Data from the Steam Web API and store, and HowLongToBeat (unofficial). Difficulty, playthroughs and online/DLC hints are
-    estimates from achievement rarity and descriptions. Your data is cached in this browser for a week.
-    <button id="refresh" class="link" hidden>Reload everything now</button>
+  <footer>
+    <p>Data from Steam and HowLongToBeat (unofficial). Difficulty, playthroughs and online hints are estimates from achievement rarity and descriptions.
+      Cached in your browser for a week. <button id="refresh" class="linkish" hidden>Reload everything now</button></p>
   </footer>
   <script src="app.js"></script>
 </body>

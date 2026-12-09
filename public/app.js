@@ -4,7 +4,8 @@ const WEEK = 7 * 86400e3;
 const V = 3; // bump when the shape of /api/game changes, so old caches are ignored
 let games = [];
 let userTags = {}; // tag -> weight 0..1, from where your playtime went
-let shown = 30;
+let shown = 24;
+let filter = "all";
 
 // ---------- small helpers ----------
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -127,16 +128,15 @@ async function loadProfile(q, refresh = false) {
   const token = ++loadToken;
   const btn = document.querySelector("#profileForm button");
   btn.disabled = true;
-  $("meta").className = "muted";
-  $("meta").textContent = "Looking up profile…";
-  setLoad(0.02);
+  $("error").hidden = true;
+  $("loading").hidden = false;
+  step("profile", "Looking up your profile…", 0.03);
   try {
     const p = await api(`api/profile?q=${encodeURIComponent(q)}`);
     if (token !== loadToken) return;
     localStorage.setItem("completionist-last-profile", q);
     history.replaceState(null, "", `?u=${encodeURIComponent(q)}`);
     games = p.games;
-    const status = (t) => { $("meta").textContent = `${p.name}: ${t}`; };
 
     // 1. Your achievement progress (cached a week; "Reload everything now" forces it).
     const pk = `p${V}:${p.steamid}`;
@@ -147,9 +147,10 @@ async function loadProfile(q, refresh = false) {
       const batches = [];
       for (let i = 0; i < ids.length; i += 40) batches.push(ids.slice(i, i + 40));
       let n = 0;
+      step("ach", `Reading achievements for ${ids.length} games…`, 0.05);
       await pool(batches, 3, async (b) => {
         Object.assign(progress, await api(`api/progress?steamid=${p.steamid}&appids=${b.join(",")}`));
-        n += b.length; setLoad(0.05 + (n / ids.length) * 0.25); status(`reading your achievements ${n}/${ids.length}`);
+        n += b.length; step("ach", `Reading achievements ${n} / ${ids.length}`, 0.05 + (n / ids.length) * 0.25);
       });
       cacheSet(pk, progress);
     }
@@ -175,96 +176,154 @@ async function loadProfile(q, refresh = false) {
         if (d && !d.hltb?.error) cacheSet(ck, d);
       }
       if (d) applyGameData(g, unlocked[g.appid], d);
-      n++; setLoad(0.3 + (n / todo.length) * 0.7); status(`looking up game details ${n}/${todo.length}`);
+      n++; step("games", `Looking up ${n} / ${todo.length} games`, 0.3 + (n / todo.length) * 0.7);
     });
     if (token !== loadToken) return;
-    $("meta").textContent = "";
-    setLoad(null);
     computeUserTags();
-    shown = 30;
+    shown = 24;
+    document.body.classList.remove("is-landing");
+    $("loading").hidden = true;
     render(p);
   } catch (e) {
     if (token !== loadToken) return;
-    $("meta").className = "error";
-    $("meta").textContent = e.message;
-    setLoad(null);
+    $("loading").hidden = true;
+    $("error").textContent = e.message;
+    $("error").hidden = false;
   } finally {
     if (token === loadToken) btn.disabled = false;
   }
 }
 
-function setLoad(f) {
-  $("loadbar").hidden = f == null;
-  if (f != null) $("loadbar").firstElementChild.style.width = `${Math.round(f * 100)}%`;
+function step(name, text, f) {
+  const order = ["profile", "ach", "games"];
+  document.querySelectorAll(".step").forEach((el) => {
+    const i = order.indexOf(el.dataset.step), cur = order.indexOf(name);
+    el.classList.toggle("done", i < cur);
+    el.classList.toggle("active", i === cur);
+  });
+  $("loadText").textContent = text;
+  document.querySelector(".progress span").style.width = `${Math.round(f * 100)}%`;
 }
 
 // ---------- rendering ----------
 let lastProfile = null;
+let rankedAll = [];
+
+const FILTERS = {
+  all: () => true,
+  started: ({ g }) => g.ach_done > 0,
+  short: ({ s }) => s.rem.h != null && s.rem.h < 10,
+  solo: ({ g }) => !g.hints.online,
+};
+
 function render(p = lastProfile) {
   lastProfile = p;
   $("results").hidden = false;
   $("refresh").hidden = false;
   const withAch = games.filter((g) => g.ach_total > 0);
   const done = withAch.filter((g) => g.ach_done === g.ach_total);
-  const ranked = withAch.filter((g) => g.ach_done < g.ach_total && g.loaded)
+  rankedAll = withAch.filter((g) => g.ach_done < g.ach_total && g.loaded)
     .map((g) => ({ g, s: score(g) }))
-    .sort((a, b) => b.s.total - a.s.total);
-  const noHltb = ranked.filter(({ g }) => !g.hltb).length;
+    .sort((a, b) => b.s.total - a.s.total)
+    .map((x, i) => ({ ...x, rank: i + 1 }));
+  const totalAch = withAch.reduce((a, g) => a + g.ach_done, 0);
   const avgPct = withAch.length ? Math.round(withAch.reduce((a, g) => a + g.ach_done / g.ach_total, 0) / withAch.length * 100) : 0;
+  const profileUrl = `https://steamcommunity.com/profiles/${p.steamid}`;
 
-  $("summary").innerHTML = `
-    <div class="who">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : ""}<strong>${esc(p.name)}</strong></div>
-    <div class="stats">
-      <div><b>${games.length}</b><span>games</span></div>
-      <div><b>${withAch.length}</b><span>with achievements</span></div>
-      <div><b>${done.length}</b><span>at 100%</span></div>
-      <div><b>${avgPct}%</b><span>average completion</span></div>
+  $("profileCard").innerHTML = `
+    <div class="me">
+      ${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : ""}
+      <div><h2>${esc(p.name)}</h2><a href="${profileUrl}" target="_blank" rel="noopener">Steam profile ↗</a></div>
     </div>
-    <div><span class="muted">Your favourite tags (from playtime):</span>
-      <div class="chips">${Object.keys(userTags).map((t) => `<span class="chip on">${esc(t)}</span>`).join("")}</div></div>
-    ${noHltb ? `<div class="muted small">${noHltb} game${noHltb > 1 ? "s have" : " has"} no HowLongToBeat time, so their time left is estimated from your pace (marked ~) or unknown.</div>` : ""}`;
+    <div class="kpis">
+      ${kpi(games.length, "games owned")}
+      ${kpi(done.length, "perfect games")}
+      ${kpi(avgPct + "%", "avg. completion")}
+      ${kpi(totalAch.toLocaleString(), "achievements")}
+    </div>
+    <div class="taste"><span>You seem to love</span>${Object.keys(userTags).slice(0, 10).map((t) => `<span class="chip on">${esc(t)}</span>`).join("")}</div>`;
 
-  $("list").innerHTML = ranked.slice(0, shown).map(({ g, s }, i) => card(g, s, i + 1)).join("") ||
-    `<li class="muted">No unfinished games with achievements found.</li>`;
-  $("more").hidden = ranked.length <= shown;
+  renderList();
 
-  $("doneSummary").textContent = `Completed games (${done.length})`;
-  $("done").innerHTML = done.sort((a, b) => a.name.localeCompare(b.name))
-    .map((g) => `<li>${esc(g.name)} <span class="muted">${g.ach_total} achievements</span></li>`).join("");
+  $("doneTitle").textContent = `Completed · ${done.length}`;
+  $("done").innerHTML = done.sort((a, b) => a.name.localeCompare(b.name)).map((g) =>
+    `<li title="${esc(g.name)}"><img src="${capsule(g.appid)}" alt="" loading="lazy" data-fallback="https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/capsule_231x87.jpg" onerror="imgFallback(this)"><span>${esc(g.name)}</span></li>`).join("") ||
+    `<li class="muted">None yet. Time to start!</li>`;
 }
 
-function card(g, s, rank) {
+function renderList() {
+  const list = rankedAll.filter(FILTERS[filter]);
+  $("list").innerHTML = list.slice(0, shown).map(card).join("") ||
+    `<li class="muted">Nothing here with this filter.</li>`;
+  $("more").hidden = list.length <= shown;
+}
+
+const kpi = (v, label) => `<div class="kpi"><b>${v}</b><span>${label}</span></div>`;
+const capsule = (id) => `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${id}/capsule_231x87.jpg`;
+const header = (id) => `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${id}/header.jpg`;
+
+// A coloured stat tile. level: good | ok | warn | bad | none
+const tile = (value, label, level, title = "") =>
+  `<div class="tile t-${level}"${title ? ` title="${esc(title)}"` : ""}><b>${value}</b><span>${label}</span></div>`;
+const scale = (v, [a, b, c]) => (v <= a ? "good" : v <= b ? "ok" : v <= c ? "warn" : "bad");
+const scaleUp = (v, [a, b, c]) => (v >= a ? "good" : v >= b ? "ok" : v >= c ? "warn" : "bad");
+
+function card({ g, s, rank }) {
   const pct = Math.round((g.ach_done / g.ach_total) * 100);
-  const time = s.rem.h == null ? "time unknown" : `${s.rem.est ? "~" : ""}${fmtH(s.rem.h)} left`;
-  const facts = [
-    `<span>${g.ach_done}/${g.ach_total} achievements</span>`,
-    `<span>${time}${g.hltb?.completionist ? ` <span class="muted">(100% in ${fmtH(g.hltb.completionist)})</span>` : ""}</span>`,
-    `<span class="diff d-${diffWord(g.diff)}" title="${g.rarest_left != null ? `Rarest achievement left: ${g.rarest_left}% of players` : ""}">${diffWord(g.diff)}</span>`,
-    g.hints.playthroughs > 1 ? `<span title="Guessed from achievements about difficulty modes, endings or New Game+">~${g.hints.playthroughs} playthroughs</span>` : "",
-    g.dlc ? `<span title="The game has DLC. Some achievements may need it.">${g.dlc} DLC</span>` : "",
-    g.rating ? `<span title="${esc(g.rating.label || "")} (${g.rating.count.toLocaleString()} reviews)">👍 ${g.rating.pct}%</span>` : "",
-    g.metacritic ? `<span>Metacritic ${g.metacritic}</span>` : "",
-    ...s.warnings.map((w) => `<span class="warn">⚠ ${esc(w)}</span>`),
-  ].filter(Boolean).join("");
-  const img = `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/capsule_184x69.jpg`;
-  return `<li class="card">
-    <div class="rank">${rank}</div>
-    <img src="${img}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
-    <div class="body">
-      <div class="title"><a href="https://store.steampowered.com/app/${g.appid}" target="_blank" rel="noopener">${esc(g.name)}</a>
-        <span class="score" title="Match score out of 100">${s.total}</span></div>
+  const d10 = Math.max(1, Math.round(g.diff / 10));
+  const h = s.rem.h;
+  const tiles = [
+    tile(d10, "Difficulty", scale(d10, [3, 5, 7]), g.rarest_left != null ? `Rarest achievement left: ${g.rarest_left}% of players` : ""),
+    tile(g.hints.playthroughs, "Runs", scale(g.hints.playthroughs, [1, 2, 3]), "Estimated playthroughs, guessed from achievements about difficulty modes, endings and New Game+"),
+    tile(h == null ? "?" : (s.rem.est ? "~" : "") + Math.round(h), "Hours left", h == null ? "none" : scale(h, [10, 30, 80]),
+      g.hltb?.completionist ? `HowLongToBeat 100%: ${fmtH(g.hltb.completionist)}` : "No HowLongToBeat time; estimated from your pace"),
+    tile(g.hints.online ? g.hints.online : "No", "Online", g.hints.online ? "bad" : "good", "Online or multiplayer achievements still locked (guessed from descriptions)"),
+    tile(g.dlc ? g.dlc : "No", "DLC", g.dlc ? "ok" : "good", "DLC released for this game. Steam doesn't say which achievements need it."),
+    tile(g.hints.grind ? g.hints.grind : "No", "Grind", g.hints.grind ? "warn" : "good", "Locked achievements asking for big numbers (1,000 kills…)"),
+    tile(g.rating ? g.rating.pct + "%" : "–", "Steam", g.rating ? scaleUp(g.rating.pct, [85, 70, 50]) : "none", g.rating ? `${g.rating.label} · ${g.rating.count.toLocaleString()} reviews` : "No reviews"),
+    tile(g.metacritic || "–", "Metacritic", g.metacritic ? scaleUp(g.metacritic, [80, 70, 50]) : "none"),
+  ].join("");
+  const ringColor = s.total >= 70 ? "var(--good)" : s.total >= 50 ? "var(--accent-2)" : s.total >= 35 ? "var(--ok)" : "var(--warn)";
+  const steamAch = `https://steamcommunity.com/profiles/${lastProfile.steamid}/stats/${g.appid}/achievements`;
+  return `<li class="game">
+    <div class="cover">
+      <img src="${header(g.appid)}" alt="" loading="lazy" data-fallback="https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg" onerror="imgFallback(this)">
+      <span class="rank">#${rank}</span>
+      <span class="ring" style="--v:${s.total};--c:${ringColor}" title="Match score: ${s.total}/100"><b>${s.total}</b></span>
+    </div>
+    <div class="game-body">
+      <div class="game-title"><h3><a href="https://store.steampowered.com/app/${g.appid}" target="_blank" rel="noopener">${esc(g.name)}</a></h3>
+        <span class="pct">${g.ach_done}/${g.ach_total} · ${pct}%</span></div>
       <div class="bar"><span style="width:${pct}%"></span></div>
-      <div class="facts">${facts}</div>
-      <div class="chips small">${(g.tags || []).slice(0, 6).map((t) =>
-        `<span class="chip ${s.matched.includes(t) ? "on" : ""}">${esc(t)}</span>`).join("")}</div>
+      <div class="tiles">${tiles}</div>
+      <div class="meta"><span><b>${fmtH(g.playtime_h)}</b> played</span>${g.hltb?.completionist ? `<span>100% in <b>${fmtH(g.hltb.completionist)}</b></span>` : ""}</div>
+      <div class="tags">${(g.tags || []).slice(0, 5).map((t) => `<span class="chip ${s.matched.includes(t) ? "on" : ""}">${esc(t)}</span>`).join("")}</div>
+      <div class="links">
+        <a href="${steamAch}" target="_blank" rel="noopener">Achievements ↗</a>
+        ${g.hltb?.id ? `<a href="https://howlongtobeat.com/game/${g.hltb.id}" target="_blank" rel="noopener">HLTB ↗</a>` : ""}
+        <a href="https://steamhunters.com/apps/${g.appid}/achievements" target="_blank" rel="noopener">Guide ↗</a>
+      </div>
     </div>
   </li>`;
+}
+
+// Try the old image CDN once, then hide the image.
+function imgFallback(img) {
+  if (img.dataset.fallback) { img.src = img.dataset.fallback; delete img.dataset.fallback; }
+  else img.style.visibility = "hidden";
 }
 
 // ---------- start ----------
 $("profileForm").addEventListener("submit", (e) => { e.preventDefault(); loadProfile($("profile").value); });
 $("refresh").addEventListener("click", () => loadProfile($("profile").value, true));
-$("more").addEventListener("click", () => { shown += 30; render(); });
+$("more").addEventListener("click", () => { shown += 24; renderList(); });
+document.querySelector(".seg").addEventListener("click", (e) => {
+  const f = e.target.dataset?.filter;
+  if (!f) return;
+  filter = f; shown = 24;
+  document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b === e.target));
+  renderList();
+});
 {
   const start = new URLSearchParams(location.search).get("u") || localStorage.getItem("completionist-last-profile");
   if (start) { $("profile").value = start; loadProfile(start); }
