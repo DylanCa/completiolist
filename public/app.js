@@ -1,7 +1,7 @@
 // What should I 100% next? Front end. Talks to the functions in /api.
 const $ = (id) => document.getElementById(id);
 const WEEK = 7 * 86400e3;
-const V = 2; // bump when the shape of /api/game changes, so old caches are ignored
+const V = 3; // bump when the shape of /api/game changes, so old caches are ignored
 let games = [];
 let userTags = {}; // tag -> weight 0..1, from where your playtime went
 let shown = 30;

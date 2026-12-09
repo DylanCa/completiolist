@@ -16,11 +16,11 @@ async function getTagNames() {
   return tagNames;
 }
 
-async function tags(appid) {
+async function storeItem(appid) {
   const input = {
     ids: [{ appid: Number(appid) }],
     context: { language: "english", country_code: "US", steam_realm: 1 },
-    data_request: { include_tag_count: 20 },
+    data_request: { include_tag_count: 20, include_reviews: true },
   };
   const [names, r] = await Promise.all([
     getTagNames(),
@@ -30,8 +30,12 @@ async function tags(appid) {
   const list = item?.tags?.length
     ? [...item.tags].sort((a, b) => (b.weight || 0) - (a.weight || 0)).map((t) => t.tagid)
     : item?.tagids || [];
-  // Drop tags that describe nearly every game and say nothing about taste.
-  return list.map((id) => names[id]).filter((t) => t && !GENERIC.has(t)).slice(0, 12);
+  const rv = item?.reviews?.summary_filtered || item?.reviews?.summary_unfiltered;
+  return {
+    // Drop tags that describe nearly every game and say nothing about taste.
+    tags: list.map((id) => names[id]).filter((t) => t && !GENERIC.has(t)).slice(0, 12),
+    rating: rv?.review_count ? { pct: rv.percent_positive, count: rv.review_count, label: rv.review_score_label } : null,
+  };
 }
 
 async function globalPercents(appid) {
@@ -55,7 +59,7 @@ async function storeDetails(appid) {
 
 // Steam user rating: % positive over all reviews.
 async function rating(appid) {
-  const r = await getJson(`https://store.steampowered.com/appreviews/${appid}?json=1&language=all&purchase_type=all&num_per_page=0&filter=summary`, { allowErrors: true });
+  const r = await getJson(`https://store.steampowered.com/appreviews/${appid}?json=1&language=all&purchase_type=all&num_per_page=0&cursor=*`, { allowErrors: true });
   const s = r?.query_summary;
   if (!s?.total_reviews) return null;
   return { pct: Math.round((s.total_positive / s.total_reviews) * 100), count: s.total_reviews, label: s.review_score_desc };
@@ -66,21 +70,22 @@ const safe = (p, fallback) => p.catch(() => fallback);
 export const GET = handler(async (params) => {
   const [appid] = appIds(params, 1);
   const name = (params.get("name") || "").slice(0, 200);
-  const [global, ach, tagList, store, steamRating, hltb] = await Promise.all([
+  const [global, ach, item, store, hltb] = await Promise.all([
     safe(globalPercents(appid), {}),
     safe(schema(appid), []),
-    safe(tags(appid), []),
+    safe(storeItem(appid), {}),
     safe(storeDetails(appid), {}),
-    safe(rating(appid), null),
     name ? hltbLookup(name, appid).catch((e) => ({ error: String(e.message || e) })) : null,
   ]);
+  // Rating from the store item; fall back to the public reviews endpoint.
+  const steamRating = item.rating || await safe(rating(appid), null);
   // Don't cache a failed HLTB lookup for a week; retry after an hour.
   const ok = !hltb || !hltb.error;
   return json({
     appid: Number(appid),
     global,
     hints: achievementHints(ach),
-    tags: tagList,
+    tags: item.tags || [],
     rating: steamRating,
     metacritic: store.metacritic ?? null,
     dlc: store.dlc ?? 0,
