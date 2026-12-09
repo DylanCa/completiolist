@@ -82,22 +82,40 @@ function similarity(a, b) {
 
 const hours = (sec) => (sec > 0 ? Math.round(sec / 360) / 10 : null);
 
-export async function hltbLookup(name, appid) {
-  const clean = name.replace(/[™®©]/g, "").trim();
-  const results = await search(clean);
-  if (!results.length) return { found: false };
-  let best = results.find((g) => String(g.profile_steam) === String(appid));
-  let match = "steam_id";
-  if (!best) {
-    best = results
-      .map((g) => ({ g, s: Math.max(similarity(clean, g.game_name), similarity(clean, g.game_alias)) }))
-      .sort((x, y) => y.s - x.s)[0];
-    if (best.s < 0.75) return { found: false };
-    match = Math.round(best.s * 100) / 100;
-    best = best.g;
+// Steam names often carry edition suffixes HLTB doesn't use ("GOTY Edition", "(Classic, 2005)").
+const EDITION = /\s*[-:–(]?\s*\b(game of the year|goty|definitive|complete|enhanced|ultimate|gold|deluxe|anniversary|collector'?s|premium|digital|standard|special|legendary|royal|director'?s cut)\b( edition| pack| version| box)?\)?\s*$/i;
+export function cleanName(name) {
+  let n = name.replace(/[™®©]/g, "").replace(/\s*\((classic|\d{4}|[^)]*\d{4})\)\s*/gi, " ").trim();
+  for (let i = 0; i < 3; i++) { const m = n.replace(EDITION, "").replace(/\s+edition$/i, "").trim(); if (m === n || !m) break; n = m; }
+  return n.replace(/\s*[-:–]\s*$/, "").replace(/[:\s-]+the$/i, "").trim();
+}
+
+function pick(results, names, appid) {
+  const bySteam = results.find((g) => String(g.profile_steam) === String(appid));
+  if (bySteam) return { g: bySteam, match: "steam_id" };
+  let best = null;
+  for (const g of results) {
+    for (const n of names) {
+      let s = Math.max(similarity(n, g.game_name), similarity(n, g.game_alias));
+      const a = norm(n), b = norm(g.game_name);
+      // "Batman Arkham Asylum" vs "Batman Arkham Asylum GOTY Edition": a prefix match counts.
+      if (b.length > 3 && (a.startsWith(b) || b.startsWith(a)) && Math.min(a.length, b.length) / Math.max(a.length, b.length) > 0.6) s = Math.max(s, 0.8);
+      if (!best || s > best.s) best = { g, s };
+    }
   }
+  return best && best.s >= 0.75 ? { g: best.g, match: Math.round(best.s * 100) / 100 } : null;
+}
+
+export async function hltbLookup(name, appid) {
+  const raw = name.replace(/[™®©]/g, "").trim();
+  const clean = cleanName(raw);
+  let results = await search(clean);
+  let hit = pick(results, [raw, clean], appid);
+  if (!hit && clean !== raw) { results = await search(raw); hit = pick(results, [raw, clean], appid); }
+  if (!hit) return { found: false, searched: clean };
+  const best = hit.g;
   return {
-    found: true, id: best.game_id, name: best.game_name, match,
+    found: true, id: best.game_id, name: best.game_name, match: hit.match,
     main: hours(best.comp_main), extra: hours(best.comp_plus), completionist: hours(best.comp_100),
   };
 }

@@ -1,8 +1,10 @@
 // GET /api/game?appid=620&name=Portal%202
-// Data that is the same for everyone: global achievement rarity, Steam tags, HowLongToBeat times.
-// Cached on Vercel's CDN for a week, so each game is only looked up once for all visitors.
-import { handler, json, steam, appIds } from "./_lib/steam.js";
+// Everything about a game that is the same for every visitor: achievement rarity and hints,
+// Steam tags, Steam rating, Metacritic, DLC count and HowLongToBeat times.
+// Cached on Vercel's CDN for a week, so each game is only looked up once a week for everyone.
+import { handler, json, steam, getJson, appIds } from "./_lib/steam.js";
 import { hltbLookup } from "./_lib/hltb.js";
+import { achievementHints } from "./_lib/hints.js";
 
 const GENERIC = new Set(["Singleplayer", "Multiplayer", "Great Soundtrack", "Controller", "Steam Achievements", "Full controller support", "Family Friendly", "Classic", "Masterpiece", "Addictive", "Replay Value", "Beautiful", "Moddable"]);
 let tagNames = null; // tagid -> name, kept while the function instance is warm
@@ -38,15 +40,50 @@ async function globalPercents(appid) {
   return Object.fromEntries(list.map((a) => [a.name, Math.round(parseFloat(a.percent) * 100) / 100]));
 }
 
+async function schema(appid) {
+  const r = await steam("/ISteamUserStats/GetSchemaForGame/v2/", { appid, l: "english" }, { allowErrors: true });
+  return r?.game?.availableGameStats?.achievements || [];
+}
+
+// Metacritic score and DLC count from the store page data.
+async function storeDetails(appid) {
+  const r = await getJson(`https://store.steampowered.com/api/appdetails?appids=${appid}&l=english&cc=us`, { allowErrors: true });
+  const d = r?.[appid]?.success ? r[appid].data : null;
+  if (!d) return {};
+  return { metacritic: d.metacritic?.score ?? null, dlc: (d.dlc || []).length, type: d.type };
+}
+
+// Steam user rating: % positive over all reviews.
+async function rating(appid) {
+  const r = await getJson(`https://store.steampowered.com/appreviews/${appid}?json=1&language=all&purchase_type=all&num_per_page=0&filter=summary`, { allowErrors: true });
+  const s = r?.query_summary;
+  if (!s?.total_reviews) return null;
+  return { pct: Math.round((s.total_positive / s.total_reviews) * 100), count: s.total_reviews, label: s.review_score_desc };
+}
+
+const safe = (p, fallback) => p.catch(() => fallback);
+
 export const GET = handler(async (params) => {
   const [appid] = appIds(params, 1);
   const name = (params.get("name") || "").slice(0, 200);
-  const [global, tagList, hltb] = await Promise.all([
-    globalPercents(appid).catch(() => ({})),
-    tags(appid).catch(() => []),
+  const [global, ach, tagList, store, steamRating, hltb] = await Promise.all([
+    safe(globalPercents(appid), {}),
+    safe(schema(appid), []),
+    safe(tags(appid), []),
+    safe(storeDetails(appid), {}),
+    safe(rating(appid), null),
     name ? hltbLookup(name, appid).catch((e) => ({ error: String(e.message || e) })) : null,
   ]);
   // Don't cache a failed HLTB lookup for a week; retry after an hour.
   const ok = !hltb || !hltb.error;
-  return json({ appid: Number(appid), global, tags: tagList, hltb }, { maxAge: 3600, sMaxAge: ok ? 604800 : 3600 });
+  return json({
+    appid: Number(appid),
+    global,
+    hints: achievementHints(ach),
+    tags: tagList,
+    rating: steamRating,
+    metacritic: store.metacritic ?? null,
+    dlc: store.dlc ?? 0,
+    hltb,
+  }, { maxAge: 3600, sMaxAge: ok ? 604800 : 3600 });
 });

@@ -9,8 +9,8 @@ Hosted on **Vercel**: the page in `public/` is static, and the small functions i
 | Route | What it does | Cache |
 |---|---|---|
 | `api/profile?q=` | Resolves a profile URL, custom name or SteamID64, returns the owned games | 5 min, browser |
-| `api/progress?steamid=&appids=` | Your unlocked achievements, 40 games per call | 5 min, browser (6 h in localStorage) |
-| `api/game?appid=&name=` | Global achievement rarity, Steam tags, HowLongToBeat times | **1 week on Vercel's CDN**, shared by every visitor |
+| `api/progress?steamid=&appids=` | Your unlocked achievements, 40 games per call | 1 week in localStorage |
+| `api/game?appid=&name=` | Achievement rarity and hints, Steam tags, Steam rating, Metacritic, DLC count, HowLongToBeat times | **1 week on Vercel's CDN**, shared by every visitor |
 
 Because the per-game data is the same for everyone and cached for a week, each game costs Steam and HLTB one lookup per week, however many people use the site.
 
@@ -27,15 +27,24 @@ The profile being looked up must have **My profile** and **Game details** set to
 3. Before deploying, open **Environment Variables** and add `STEAM_API_KEY` with your key. Only put it there, never in a file or a chat.
 4. Deploy. Every push to `main` redeploys, and other branches get preview URLs.
 
-Limits to know: Steam allows 100,000 API calls per day per key. A first visit with a 500-game library makes roughly 520 calls, and revisits within 6 hours make 0. Vercel's free Hobby plan is for non-commercial use.
+Limits to know: Steam allows 100,000 API calls per day per key. A first visit with a 500-game library makes roughly 520 calls, and revisits within a week make 0. Vercel's free Hobby plan is for non-commercial use.
 
-## How the score works (first version, all tweakable)
+## How the score works (first version, weights are guesses)
 
-- **Time left**: HLTB completionist hours, blended 60/40 between "share of achievements left" and "hours not yet played". Without HLTB, a rough guess from your own pace, shown with `~`.
-- **Challenge** (0–100): log scale on the rarest *remaining* achievement's global unlock %. 100% of players → 0, 10% → 50, 1% → 100. Rarity is a proxy. A rare achievement can mean grindy or missable rather than hard.
-- **Tags**: favourite tags you pick, weighted by how high they rank on the game. "Pick from my playtime" guesses them from your most-played games.
-- **Already started**: share of achievements done.
-- The four are combined with the weight sliders, which are saved in the browser.
+Enter a profile. The site reads your games and achievements, finds your 100% games, works out your favourite tags from where your playtime went, then scores every unfinished game with achievements out of 100:
+
+| Part | Weight | How |
+|---|---|---|
+| Tags | 30 | Overlap between the game's top tags and your favourite tags |
+| Time left | 25 | HLTB completionist time minus your progress. Shorter scores higher. Without HLTB, estimated from your pace (`~`) |
+| Quality | 20 | Average of Steam rating % and Metacritic |
+| Ease | 15 | Log scale on the rarest *remaining* achievement's unlock % (100% of players = chill, 1% = brutal) |
+| Progress | 10 | Share of achievements already done |
+| Penalties | | −12 if online achievements are left, −4 per extra playthrough, −3 if the game has DLC |
+
+Online achievements, playthroughs (difficulty modes, endings, New Game+) and grind are guessed from achievement descriptions (`api/_lib/hints.js`), so treat them as hints. Steam doesn't say which achievements need DLC, so the site only shows how many DLC the game has.
+
+Your achievements and all game details are cached in your browser for a week. "Reload everything now" at the bottom forces a refresh.
 
 ## Run locally
 

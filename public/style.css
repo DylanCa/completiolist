@@ -51,3 +51,11 @@ footer { padding: 30px 16px; font-size: 13px; }
 .error { color: var(--bad); }
 .who { display: inline-flex; align-items: center; gap: 8px; } .who img { width: 24px; height: 24px; border-radius: 4px; }
 [hidden] { display: none !important; }
+#summary { grid-template-columns: 1fr; }
+.stats { display: flex; gap: 28px; flex-wrap: wrap; }
+.stats div { display: flex; flex-direction: column; } .stats b { font-size: 22px; } .stats span { color: var(--muted); font-size: 13px; }
+.chips .chip.on { cursor: default; }
+.small { font-size: 13px; }
+.rank { flex: none; width: 28px; font-size: 20px; font-weight: 700; color: var(--muted); align-self: center; text-align: center; }
+.warn { color: var(--warn); }
+.profile button:disabled { opacity: .5; cursor: wait; }
