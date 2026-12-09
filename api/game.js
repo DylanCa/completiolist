@@ -4,6 +4,7 @@
 import { handler, json, steam, appIds } from "./_lib/steam.js";
 import { hltbLookup } from "./_lib/hltb.js";
 
+const GENERIC = new Set(["Singleplayer", "Multiplayer", "Great Soundtrack", "Controller", "Steam Achievements", "Full controller support", "Family Friendly", "Classic", "Masterpiece", "Addictive", "Replay Value", "Beautiful", "Moddable"]);
 let tagNames = null; // tagid -> name, kept while the function instance is warm
 
 async function getTagNames() {
@@ -27,7 +28,8 @@ async function tags(appid) {
   const list = item?.tags?.length
     ? [...item.tags].sort((a, b) => (b.weight || 0) - (a.weight || 0)).map((t) => t.tagid)
     : item?.tagids || [];
-  return list.map((id) => names[id]).filter(Boolean).slice(0, 12);
+  // Drop tags that describe nearly every game and say nothing about taste.
+  return list.map((id) => names[id]).filter((t) => t && !GENERIC.has(t)).slice(0, 12);
 }
 
 async function globalPercents(appid) {
