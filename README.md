@@ -29,18 +29,20 @@ The profile being looked up must have **My profile** and **Game details** set to
 
 Limits to know: Steam allows 100,000 API calls per day per key. A first visit with a 500-game library makes roughly 520 calls, and revisits within a week make 0. Vercel's free Hobby plan is for non-commercial use.
 
-## How the score works (first version, weights are guesses)
+## How the ranking works (weights are guesses)
 
-Enter a profile. The site reads your games and achievements, finds your 100% games, works out your favourite tags from where your playtime went, then scores every unfinished game with achievements out of 100:
+Enter a profile. The site reads your games and achievements, finds your 100% games, works out your favourite tags from where your playtime went, then ranks every unfinished game with achievements. Each criterion can be switched off with a checkbox, and the list can be filtered by tag:
 
-| Part | Weight | How |
+| Criterion | Weight | How |
 |---|---|---|
-| Tags | 30 | Overlap between the game's top tags and your favourite tags |
-| Time left | 25 | HLTB completionist time minus your progress. Shorter scores higher. Without HLTB, estimated from your pace (`~`) |
-| Quality | 20 | Average of Steam rating % and Metacritic |
-| Ease | 15 | Log scale on the rarest *remaining* achievement's unlock % (100% of players = chill, 1% = brutal) |
-| Progress | 10 | Share of achievements already done |
-| Penalties | | −12 if online achievements are left, −4 per extra playthrough, −3 if the game has DLC |
+| Matches my favourite tags | 30 | Overlap between the game's top tags and your most played tags |
+| Shorter to finish | 25 | HLTB completionist time minus your progress. Without it: HLTB "main + extras" × 1.4, or your own pace (`~`) |
+| Well rated | 20 | Average of Steam rating % and Metacritic |
+| Easier achievements | 15 | Log scale on the rarest *remaining* achievement's unlock % |
+| Already started | 10 | Share of achievements done |
+| Avoid online / multiple playthroughs / DLC | −12 / −4 per run / −3 | Penalties |
+
+The profile card also shows your completionist profile: how many games you've 100%'d, how long you usually play them, their typical HLTB length and difficulty, and the tags you finish most.
 
 Online achievements, playthroughs (difficulty modes, endings, New Game+) and grind are guessed from achievement descriptions (`api/_lib/hints.js`), so treat them as hints. Steam doesn't say which achievements need DLC, so the site only shows how many DLC the game has.
 

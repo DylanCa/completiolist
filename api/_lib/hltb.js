@@ -85,7 +85,8 @@ const hours = (sec) => (sec > 0 ? Math.round(sec / 360) / 10 : null);
 // Steam names often carry edition suffixes HLTB doesn't use ("GOTY Edition", "(Classic, 2005)").
 const EDITION = /\s*[-:–(]?\s*\b(game of the year|goty|definitive|complete|enhanced|ultimate|gold|deluxe|anniversary|collector'?s|premium|digital|standard|special|legendary|royal|director'?s cut)\b( edition| pack| version| box)?\)?\s*$/i;
 export function cleanName(name) {
-  let n = name.replace(/[™®©]/g, "").replace(/\s*\((classic|\d{4}|[^)]*\d{4})\)\s*/gi, " ").trim();
+  // Drop every bracketed part: "(Legacy)", "(DLC)", "(Classic, 2005)", "[Beta]".
+  let n = name.replace(/[™®©]/g, "").replace(/\s*[([][^)\]]*[)\]]\s*/g, " ").replace(/\s+/g, " ").trim();
   for (let i = 0; i < 3; i++) { const m = n.replace(EDITION, "").replace(/\s+edition$/i, "").trim(); if (m === n || !m) break; n = m; }
   return n.replace(/\s*[-:–]\s*$/, "").replace(/[:\s-]+the$/i, "").trim();
 }
@@ -106,13 +107,23 @@ function pick(results, names, appid) {
   return best && best.s >= 0.75 ? { g: best.g, match: Math.round(best.s * 100) / 100 } : null;
 }
 
-export async function hltbLookup(name, appid) {
+// Names to try, best first: cleaned, the part before " + " (bundles like "Game + DLC"), then raw.
+export function candidates(name) {
   const raw = name.replace(/[™®©]/g, "").trim();
   const clean = cleanName(raw);
-  let results = await search(clean);
-  let hit = pick(results, [raw, clean], appid);
-  if (!hit && clean !== raw) { results = await search(raw); hit = pick(results, [raw, clean], appid); }
-  if (!hit) return { found: false, searched: clean };
+  const plus = clean.split(/\s+[+&]\s+/)[0];
+  const list = [clean, plus.length >= 4 ? plus : null, raw];
+  return [...new Set(list.filter(Boolean))];
+}
+
+export async function hltbLookup(name, appid) {
+  const names = candidates(name);
+  let hit = null;
+  for (const n of names.slice(0, 3)) { // at most 3 searches per game
+    hit = pick(await search(n), names, appid);
+    if (hit) break;
+  }
+  if (!hit) return { found: false, searched: names[0] };
   const best = hit.g;
   return {
     found: true, id: best.game_id, name: best.game_name, match: hit.match,

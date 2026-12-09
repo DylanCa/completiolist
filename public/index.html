@@ -44,12 +44,23 @@
   <main id="results" hidden>
     <section id="profileCard" class="profile-card"></section>
 
+    <section class="controls">
+      <div class="control-block">
+        <h3>Rank my games by</h3>
+        <div id="criteria" class="checks"></div>
+      </div>
+      <div class="control-block">
+        <h3>Only show these tags <button id="clearTags" class="linkish">clear</button></h3>
+        <div id="tagFilter" class="chips-wrap"></div>
+      </div>
+    </section>
+
     <section class="list-head">
-      <h2>Your best picks to complete</h2>
+      <h2>Your best picks to complete <span id="count" class="muted count"></span></h2>
       <div class="seg" role="tablist" aria-label="Filter">
         <button class="on" data-filter="all">All</button>
         <button data-filter="started">In progress</button>
-        <button data-filter="short">Under 10 h</button>
+        <button data-filter="short">Under 10 h left</button>
         <button data-filter="solo">No online</button>
       </div>
     </section>

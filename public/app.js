@@ -1,11 +1,10 @@
 // What should I 100% next? Front end. Talks to the functions in /api.
 const $ = (id) => document.getElementById(id);
 const WEEK = 7 * 86400e3;
-const V = 3; // bump when the shape of /api/game changes, so old caches are ignored
+const V = 4; // bump when the shape of /api/game changes, so old caches are ignored
 let games = [];
 let userTags = {}; // tag -> weight 0..1, from where your playtime went
 let shown = 24;
-let filter = "all";
 
 // ---------- small helpers ----------
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -57,8 +56,9 @@ function hintSummary(flags, locked) {
 // Without HLTB: a guess from your own pace (playtime / progress), marked "~". GUESS.
 function remainingHours(g) {
   const progress = g.ach_done / g.ach_total;
-  const total = g.hltb?.completionist;
-  if (total) return { h: Math.max(0.5, 0.6 * total * (1 - progress) + 0.4 * Math.max(0, total - g.playtime_h)), est: false };
+  // No completionist time on HLTB but a "main + extra" one: 100% usually takes ~1.4x that. GUESS.
+  const total = g.hltb?.completionist || (g.hltb?.extra ? g.hltb.extra * 1.4 : null);
+  if (total) return { h: Math.max(0.5, 0.6 * total * (1 - progress) + 0.4 * Math.max(0, total - g.playtime_h)), est: !g.hltb.completionist };
   if (progress >= 0.2 && g.playtime_h > 0) return { h: Math.max(0.5, g.playtime_h / progress - g.playtime_h), est: true };
   return { h: null, est: true };
 }
@@ -71,6 +71,7 @@ function applyGameData(g, unlocked, d) {
     hltb: d.hltb && d.hltb.found ? d.hltb : null,
     rating: d.rating, metacritic: d.metacritic, dlc: d.dlc || 0,
     diff: left.length ? difficulty(left) : 0,
+    diff_all: difficulty(Object.values(d.global || {})),
     rarest_left: left.length ? Math.min(...left) : null,
     hints: hintSummary(d.hints?.flags || {}, locked),
     loaded: true,
@@ -92,27 +93,43 @@ function computeUserTags() {
   userTags = Object.fromEntries(top.map(([t, v]) => [t, v / max]));
 }
 
-// ---------- the score ----------
-// GUESS weights, all in one place: tags 30, time 25, quality 20, ease 15, progress 10, minus penalties.
+// ---------- ranking ----------
+// Each criterion can be switched on or off by the user. Weights are GUESSES.
+const CRITERIA = [
+  { id: "tags", label: "Matches my favourite tags", w: 30 },
+  { id: "time", label: "Shorter to finish", w: 25 },
+  { id: "quality", label: "Well rated", w: 20 },
+  { id: "ease", label: "Easier achievements", w: 15 },
+  { id: "progress", label: "Already started", w: 10 },
+  { id: "online", label: "Avoid online achievements", w: 12, penalty: true },
+  { id: "runs", label: "Avoid multiple playthroughs", w: 4, penalty: true },
+  { id: "dlc", label: "Avoid games with DLC", w: 3, penalty: true },
+];
+const prefs = Object.assign(
+  { criteria: Object.fromEntries(CRITERIA.map((c) => [c.id, true])), tags: [], filter: "all" },
+  JSON.parse(localStorage.getItem("completionist-prefs-v2") || "{}"),
+);
+const savePrefs = () => localStorage.setItem("completionist-prefs-v2", JSON.stringify(prefs));
+
 function score(g) {
   const rem = remainingHours(g);
   let tagSum = 0, best = 0;
   const matched = [];
   (g.tags || []).slice(0, 8).forEach((t, i) => { if (userTags[t]) { tagSum += userTags[t] / (1 + i * 0.2); matched.push(t); } });
   Object.values(userTags).slice(0, 4).forEach((v, i) => (best += v / (1 + i * 0.2)));
-  const parts = {
+  const value = {
     tags: clamp01(tagSum / (best || 1)),
     time: rem.h == null ? 0.35 : 1 / (1 + Math.pow(rem.h / 20, 1.2)),
     quality: quality(g),
     ease: 1 - g.diff / 100,
     progress: g.ach_done / g.ach_total,
+    online: g.hints.online ? 1 : 0,
+    runs: g.hints.playthroughs - 1,
+    dlc: g.dlc ? 1 : 0,
   };
-  let s = 30 * parts.tags + 25 * parts.time + 20 * parts.quality + 15 * parts.ease + 10 * parts.progress;
-  const warnings = [];
-  if (g.hints.online) { s -= 12; warnings.push(`${g.hints.online} online achievement${g.hints.online > 1 ? "s" : ""} left`); }
-  if (g.hints.playthroughs > 1) { s -= 4 * (g.hints.playthroughs - 1); }
-  if (g.dlc) { s -= 3; }
-  return { total: Math.max(0, Math.round(s)), rem, matched, warnings };
+  let s = 0;
+  for (const c of CRITERIA) if (prefs.criteria[c.id]) s += (c.penalty ? -1 : 1) * c.w * value[c.id];
+  return { total: s, rem, matched };
 }
 
 function quality(g) {
@@ -215,6 +232,8 @@ const FILTERS = {
   short: ({ s }) => s.rem.h != null && s.rem.h < 10,
   solo: ({ g }) => !g.hints.online,
 };
+const median = (xs) => { if (!xs.length) return null; const a = [...xs].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 function render(p = lastProfile) {
   lastProfile = p;
@@ -222,13 +241,21 @@ function render(p = lastProfile) {
   $("refresh").hidden = false;
   const withAch = games.filter((g) => g.ach_total > 0);
   const done = withAch.filter((g) => g.ach_done === g.ach_total);
-  rankedAll = withAch.filter((g) => g.ach_done < g.ach_total && g.loaded)
-    .map((g) => ({ g, s: score(g) }))
-    .sort((a, b) => b.s.total - a.s.total)
-    .map((x, i) => ({ ...x, rank: i + 1 }));
   const totalAch = withAch.reduce((a, g) => a + g.ach_done, 0);
-  const avgPct = withAch.length ? Math.round(withAch.reduce((a, g) => a + g.ach_done / g.ach_total, 0) / withAch.length * 100) : 0;
+  const avgPct = withAch.length ? Math.round(avg(withAch.map((g) => g.ach_done / g.ach_total)) * 100) : 0;
+  const totalH = games.reduce((a, g) => a + g.playtime_h, 0);
   const profileUrl = `https://steamcommunity.com/profiles/${p.steamid}`;
+
+  // Typical profile, from the games you already 100%'d.
+  const doneLoaded = done.filter((g) => g.loaded);
+  const doneH = avg(done.map((g) => g.playtime_h));
+  const doneLen = median(doneLoaded.map((g) => g.hltb?.completionist).filter(Boolean));
+  const doneDiff = avg(doneLoaded.map((g) => g.diff_all).filter((x) => x != null));
+  const doneTags = {};
+  doneLoaded.forEach((g) => (g.tags || []).slice(0, 5).forEach((t) => (doneTags[t] = (doneTags[t] || 0) + 1)));
+  const topDoneTags = Object.entries(doneTags).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const hardest = doneLoaded.filter((g) => g.diff_all != null).sort((a, b) => b.diff_all - a.diff_all)[0];
+  const playedTags = Object.keys(userTags).slice(0, 8);
 
   $("profileCard").innerHTML = `
     <div class="me">
@@ -237,13 +264,35 @@ function render(p = lastProfile) {
     </div>
     <div class="kpis">
       ${kpi(games.length, "games owned")}
-      ${kpi(done.length, "perfect games")}
+      ${kpi(Math.round(totalH).toLocaleString() + " h", "played in total")}
       ${kpi(avgPct + "%", "avg. completion")}
       ${kpi(totalAch.toLocaleString(), "achievements")}
     </div>
-    <div class="taste"><span>You seem to love</span>${Object.keys(userTags).slice(0, 10).map((t) => `<span class="chip on">${esc(t)}</span>`).join("")}</div>`;
+    <div class="typical">
+      <h3>Your completionist profile</h3>
+      ${done.length ? `<div class="facts-grid">
+        ${fact(done.length, "games at 100%")}
+        ${fact(doneH != null ? fmtH(doneH) : "–", "avg. played per 100% game")}
+        ${fact(doneLen != null ? fmtH(doneLen) : "–", "typical length to 100% (HLTB)")}
+        ${fact(doneDiff != null ? Math.max(1, Math.round(doneDiff / 10)) + "/10" : "–", "typical difficulty you finish")}
+        ${hardest ? fact(esc(hardest.name), "hardest 100% (by rarity)") : ""}
+      </div>` : `<p class="muted">No 100% games yet. Your first one is below.</p>`}
+      <div class="taste"><span>Most played tags</span>${playedTags.map((t) => `<span class="chip on">${esc(t)}</span>`).join("")}</div>
+      ${topDoneTags.length ? `<div class="taste"><span>Tags you finish most</span>${topDoneTags.map(([t, n]) => `<span class="chip">${esc(t)} <i>${n}</i></span>`).join("")}</div>` : ""}
+    </div>`;
 
-  renderList();
+  // Criteria checkboxes and tag filter
+  $("criteria").innerHTML = CRITERIA.map((c) =>
+    `<label class="check"><input type="checkbox" data-crit="${c.id}" ${prefs.criteria[c.id] ? "checked" : ""}><span>${c.label}</span></label>`).join("");
+  const tagCount = {};
+  withAch.filter((g) => g.ach_done < g.ach_total).forEach((g) => (g.tags || []).slice(0, 6).forEach((t) => (tagCount[t] = (tagCount[t] || 0) + 1)));
+  const tagList = Object.keys(tagCount).sort((a, b) => tagCount[b] - tagCount[a]).slice(0, 30);
+  prefs.tags = prefs.tags.filter((t) => tagCount[t]);
+  $("tagFilter").innerHTML = tagList.map((t) =>
+    `<button class="chip pick ${prefs.tags.includes(t) ? "on" : ""}" data-tag="${esc(t)}">${esc(t)} <i>${tagCount[t]}</i></button>`).join("");
+  document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.filter === prefs.filter));
+
+  rank();
 
   $("doneTitle").textContent = `Completed · ${done.length}`;
   $("done").innerHTML = done.sort((a, b) => a.name.localeCompare(b.name)).map((g) =>
@@ -251,14 +300,25 @@ function render(p = lastProfile) {
     `<li class="muted">None yet. Time to start!</li>`;
 }
 
+function rank() {
+  rankedAll = games.filter((g) => g.ach_total > 0 && g.ach_done < g.ach_total && g.loaded)
+    .map((g) => ({ g, s: score(g) }))
+    .sort((a, b) => b.s.total - a.s.total)
+    .map((x, i) => ({ ...x, rank: i + 1 }));
+  renderList();
+}
+
 function renderList() {
-  const list = rankedAll.filter(FILTERS[filter]);
+  const byTag = ({ g }) => !prefs.tags.length || prefs.tags.some((t) => (g.tags || []).includes(t));
+  const list = rankedAll.filter(FILTERS[prefs.filter]).filter(byTag);
+  $("count").textContent = `${list.length} game${list.length === 1 ? "" : "s"}`;
   $("list").innerHTML = list.slice(0, shown).map(card).join("") ||
-    `<li class="muted">Nothing here with this filter.</li>`;
+    `<li class="muted">Nothing matches these filters.</li>`;
   $("more").hidden = list.length <= shown;
 }
 
 const kpi = (v, label) => `<div class="kpi"><b>${v}</b><span>${label}</span></div>`;
+const fact = (v, label) => `<div class="fact"><b>${v}</b><span>${label}</span></div>`;
 const capsule = (id) => `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${id}/capsule_231x87.jpg`;
 const header = (id) => `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${id}/header.jpg`;
 
@@ -272,35 +332,37 @@ function card({ g, s, rank }) {
   const pct = Math.round((g.ach_done / g.ach_total) * 100);
   const d10 = Math.max(1, Math.round(g.diff / 10));
   const h = s.rem.h;
+  const full = g.hltb?.completionist;
+  const hltbUrl = g.hltb?.id ? `https://howlongtobeat.com/game/${g.hltb.id}` : `https://howlongtobeat.com/?q=${encodeURIComponent(g.name)}`;
+  const timeTitle = full ? `HowLongToBeat says ${fmtH(full)} to 100%. This is what's left for you.`
+    : g.hltb?.extra ? `No 100% time on HowLongToBeat; estimated from "main + extras" (${fmtH(g.hltb.extra)}) × 1.4`
+    : h != null ? "Not on HowLongToBeat; estimated from your own pace" : "Not found on HowLongToBeat";
   const tiles = [
+    tile(full ? Math.round(full) : g.hltb?.extra ? "~" + Math.round(g.hltb.extra * 1.4) : "?", "H to 100%", full || g.hltb?.extra ? scale(full || g.hltb.extra * 1.4, [15, 40, 90]) : "none", timeTitle),
+    tile(h == null ? "?" : (s.rem.est ? "~" : "") + Math.round(h), "Hours left", h == null ? "none" : scale(h, [10, 30, 80]), timeTitle),
     tile(d10, "Difficulty", scale(d10, [3, 5, 7]), g.rarest_left != null ? `Rarest achievement left: ${g.rarest_left}% of players` : ""),
     tile(g.hints.playthroughs, "Runs", scale(g.hints.playthroughs, [1, 2, 3]), "Estimated playthroughs, guessed from achievements about difficulty modes, endings and New Game+"),
-    tile(h == null ? "?" : (s.rem.est ? "~" : "") + Math.round(h), "Hours left", h == null ? "none" : scale(h, [10, 30, 80]),
-      g.hltb?.completionist ? `HowLongToBeat 100%: ${fmtH(g.hltb.completionist)}` : "No HowLongToBeat time; estimated from your pace"),
     tile(g.hints.online ? g.hints.online : "No", "Online", g.hints.online ? "bad" : "good", "Online or multiplayer achievements still locked (guessed from descriptions)"),
     tile(g.dlc ? g.dlc : "No", "DLC", g.dlc ? "ok" : "good", "DLC released for this game. Steam doesn't say which achievements need it."),
-    tile(g.hints.grind ? g.hints.grind : "No", "Grind", g.hints.grind ? "warn" : "good", "Locked achievements asking for big numbers (1,000 kills…)"),
     tile(g.rating ? g.rating.pct + "%" : "–", "Steam", g.rating ? scaleUp(g.rating.pct, [85, 70, 50]) : "none", g.rating ? `${g.rating.label} · ${g.rating.count.toLocaleString()} reviews` : "No reviews"),
     tile(g.metacritic || "–", "Metacritic", g.metacritic ? scaleUp(g.metacritic, [80, 70, 50]) : "none"),
   ].join("");
-  const ringColor = s.total >= 70 ? "var(--good)" : s.total >= 50 ? "var(--accent-2)" : s.total >= 35 ? "var(--ok)" : "var(--warn)";
   const steamAch = `https://steamcommunity.com/profiles/${lastProfile.steamid}/stats/${g.appid}/achievements`;
   return `<li class="game">
     <div class="cover">
       <img src="${header(g.appid)}" alt="" loading="lazy" data-fallback="https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg" onerror="imgFallback(this)">
       <span class="rank">#${rank}</span>
-      <span class="ring" style="--v:${s.total};--c:${ringColor}" title="Match score: ${s.total}/100"><b>${s.total}</b></span>
     </div>
     <div class="game-body">
       <div class="game-title"><h3><a href="https://store.steampowered.com/app/${g.appid}" target="_blank" rel="noopener">${esc(g.name)}</a></h3>
         <span class="pct">${g.ach_done}/${g.ach_total} · ${pct}%</span></div>
       <div class="bar"><span style="width:${pct}%"></span></div>
       <div class="tiles">${tiles}</div>
-      <div class="meta"><span><b>${fmtH(g.playtime_h)}</b> played</span>${g.hltb?.completionist ? `<span>100% in <b>${fmtH(g.hltb.completionist)}</b></span>` : ""}</div>
+      <div class="meta"><span><b>${fmtH(g.playtime_h)}</b> played</span>${g.hints.grind ? `<span>${g.hints.grind} grindy achievement${g.hints.grind > 1 ? "s" : ""} left</span>` : ""}</div>
       <div class="tags">${(g.tags || []).slice(0, 5).map((t) => `<span class="chip ${s.matched.includes(t) ? "on" : ""}">${esc(t)}</span>`).join("")}</div>
       <div class="links">
         <a href="${steamAch}" target="_blank" rel="noopener">Achievements ↗</a>
-        ${g.hltb?.id ? `<a href="https://howlongtobeat.com/game/${g.hltb.id}" target="_blank" rel="noopener">HLTB ↗</a>` : ""}
+        <a href="${hltbUrl}" target="_blank" rel="noopener">${g.hltb?.id ? "HowLongToBeat ↗" : "Search HLTB ↗"}</a>
         <a href="https://steamhunters.com/apps/${g.appid}/achievements" target="_blank" rel="noopener">Guide ↗</a>
       </div>
     </div>
@@ -320,8 +382,25 @@ $("more").addEventListener("click", () => { shown += 24; renderList(); });
 document.querySelector(".seg").addEventListener("click", (e) => {
   const f = e.target.dataset?.filter;
   if (!f) return;
-  filter = f; shown = 24;
+  prefs.filter = f; shown = 24; savePrefs();
   document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b === e.target));
+  renderList();
+});
+$("criteria").addEventListener("change", (e) => {
+  const id = e.target.dataset?.crit;
+  if (!id) return;
+  prefs.criteria[id] = e.target.checked; savePrefs(); shown = 24; rank();
+});
+$("tagFilter").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tag]")?.dataset.tag;
+  if (!t) return;
+  prefs.tags = prefs.tags.includes(t) ? prefs.tags.filter((x) => x !== t) : [...prefs.tags, t];
+  e.target.closest("[data-tag]").classList.toggle("on");
+  savePrefs(); shown = 24; renderList();
+});
+$("clearTags").addEventListener("click", () => {
+  prefs.tags = []; savePrefs();
+  document.querySelectorAll("#tagFilter .chip").forEach((c) => c.classList.remove("on"));
   renderList();
 });
 {
