@@ -1,6 +1,7 @@
 // What should I 100% next? Static front end. Reads data/library.json built by the GitHub Action.
 const $ = (id) => document.getElementById(id);
 const STORE = "completionist-prefs-v1";
+// Favourite tags and sliders are saved per browser, not per profile.
 const DEFAULTS = { hours: 30, diff: 40, wTime: 6, wDiff: 5, wTags: 6, wProg: 3, onlyKnown: false, hideUnplayed: false, tags: [] };
 let prefs = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE) || "{}") };
 let games = [];
@@ -9,21 +10,129 @@ let shown = 25;
 const DIFF_WORDS = [[15, "chill"], [35, "easy"], [55, "moderate"], [75, "hard"], [101, "brutal"]];
 const diffWord = (d) => DIFF_WORDS.find(([max]) => d < max)[1];
 
-async function load() {
-  for (const url of ["data/library.json", "data/sample.json"]) {
-    try {
-      const r = await fetch(url, { cache: "no-cache" });
-      if (!r.ok) continue;
-      const data = await r.json();
-      const sample = url.includes("sample");
-      $("meta").textContent = sample
-        ? "Showing SAMPLE data. Run the GitHub Action to load your own library."
-        : `Library updated ${new Date(data.generated_at).toLocaleString()}`;
-      return data.games;
-    } catch (_) { /* try next */ }
+// ---------- Loading live data from the /api functions ----------
+const GAME_TTL = 7 * 86400e3, PROGRESS_TTL = 6 * 3600e3;
+const cacheGet = (k, ttl) => {
+  try { const v = JSON.parse(localStorage.getItem(k)); return v && Date.now() - v.at < ttl ? v.data : null; } catch { return null; }
+};
+const cacheSet = (k, data) => {
+  try { localStorage.setItem(k, JSON.stringify({ at: Date.now(), data })); }
+  catch { // storage full: drop cached games and carry on
+    Object.keys(localStorage).filter((x) => x.startsWith("g:")).forEach((x) => localStorage.removeItem(x));
   }
-  $("meta").textContent = "No data found. Run the GitHub Action first (see README).";
-  return [];
+};
+
+async function api(path) {
+  const r = await fetch(path);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `Request failed (${r.status})`);
+  return body;
+}
+
+// Run fn over items with a fixed number in flight.
+async function pool(items, size, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (i < items.length) { const it = items[i++]; await fn(it); }
+  }));
+}
+
+function difficultyFromPercents(ps) {
+  // 0..100 on a log scale of the rarest achievement: 100% of players -> 0, 10% -> 50, 1% -> 100.
+  // GUESS: rarity is a proxy; rare can mean grindy or missable rather than hard.
+  if (!ps.length) return null;
+  const rarest = Math.max(Math.min(...ps), 0.05);
+  return Math.round(Math.max(0, Math.min(1, (2 - Math.log10(rarest)) / 2)) * 100);
+}
+
+function applyGameData(g, unlocked, d) {
+  g.tags = d.tags || [];
+  g.hltb = d.hltb && !d.hltb.error ? d.hltb : null;
+  const all = Object.values(d.global || {});
+  const left = Object.entries(d.global || {}).filter(([n]) => !unlocked.has(n)).map(([, p]) => p);
+  g.difficulty = difficultyFromPercents(all);
+  g.difficulty_left = left.length ? difficultyFromPercents(left) : 0;
+  g.rarest_left_pct = left.length ? Math.min(...left) : null;
+  g.loaded = true;
+}
+
+let loadToken = 0;
+async function loadProfile(q, { refresh = false } = {}) {
+  const token = ++loadToken;
+  const btn = document.querySelector("#profileForm button[type=submit]");
+  btn.disabled = true;
+  $("meta").className = "muted";
+  $("meta").textContent = "Looking up profile…";
+  setLoad(0);
+  try {
+    const p = await api(`api/profile?q=${encodeURIComponent(q)}`);
+    if (token !== loadToken) return;
+    localStorage.setItem("completionist-last-profile", q);
+    history.replaceState(null, "", `?u=${encodeURIComponent(q)}`);
+    games = p.games;
+    $("results").hidden = false; $("controls").hidden = false; $("refresh").hidden = false;
+    const who = `<span class="who">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : ""}${esc(p.name)}</span>`;
+    const status = (t) => { $("meta").innerHTML = `${who} · ${games.length} games · ${t}`; };
+
+    // 1. Your achievement progress, 40 games per request.
+    const pk = `p:${p.steamid}`;
+    let progress = refresh ? null : cacheGet(pk, PROGRESS_TTL);
+    if (!progress) {
+      progress = {};
+      const ids = games.map((g) => g.appid);
+      const batches = [];
+      for (let i = 0; i < ids.length; i += 40) batches.push(ids.slice(i, i + 40));
+      let done = 0;
+      await pool(batches, 3, async (b) => {
+        Object.assign(progress, await api(`api/progress?steamid=${p.steamid}&appids=${b.join(",")}`));
+        done += b.length; setLoad(done / ids.length / 3); status(`reading achievements ${done}/${ids.length}`);
+      });
+      cacheSet(pk, progress);
+    }
+    if (token !== loadToken) return;
+    const unlocked = {};
+    for (const g of games) {
+      const pr = progress[g.appid];
+      g.ach_total = pr ? pr.total : 0;
+      g.ach_done = pr ? pr.unlocked.length : 0;
+      unlocked[g.appid] = new Set(pr ? pr.unlocked : []);
+    }
+
+    // 2. Rarity, tags and HLTB time per game (shared by all visitors, cached a week).
+    const todo = games.filter((g) => g.ach_total > 0)
+      .sort((a, b) => (a.ach_done === a.ach_total) - (b.ach_done === b.ach_total) || b.playtime_h - a.playtime_h);
+    let done = 0, lastRender = 0;
+    await pool(todo, 6, async (g) => {
+      if (token !== loadToken) return;
+      const ck = `g:${g.appid}`;
+      let d = cacheGet(ck, GAME_TTL);
+      if (!d) {
+        d = await api(`api/game?appid=${g.appid}&name=${encodeURIComponent(g.name)}`).catch(() => null);
+        if (d && !(d.hltb && d.hltb.error)) cacheSet(ck, d);
+      }
+      if (d) applyGameData(g, unlocked[g.appid], d);
+      done++; setLoad(1 / 3 + (done / todo.length) * 2 / 3);
+      status(`loading game details ${done}/${todo.length}`);
+      if (Date.now() - lastRender > 700) { lastRender = Date.now(); render(); }
+    });
+    if (token !== loadToken) return;
+    const missingHltb = todo.filter((g) => g.loaded && !g.hltb).length;
+    status(`${todo.length} with achievements${missingHltb ? ` · ${missingHltb} without a HowLongToBeat time` : ""}`);
+    setLoad(null);
+    if (!prefs.tags.length) autoTags(); else render();
+  } catch (e) {
+    if (token !== loadToken) return;
+    $("meta").className = "error";
+    $("meta").textContent = e.message;
+    setLoad(null);
+  } finally {
+    if (token === loadToken) btn.disabled = false;
+  }
+}
+
+function setLoad(f) {
+  $("loadbar").hidden = f == null;
+  if (f != null) $("loadbar").firstElementChild.style.width = `${Math.round(f * 100)}%`;
 }
 
 // Hours still needed to 100%. Uses HowLongToBeat completionist time when we have it,
@@ -77,7 +186,7 @@ function render() {
 
   const withAch = games.filter((g) => g.ach_total > 0);
   const done = withAch.filter((g) => g.ach_done === g.ach_total);
-  let todo = withAch.filter((g) => g.ach_done < g.ach_total)
+  let todo = withAch.filter((g) => g.ach_done < g.ach_total && g.loaded)
     .filter((g) => !prefs.hideUnplayed || g.playtime_h > 0)
     .filter((g) => !q || g.name.toLowerCase().includes(q))
     .map((g) => ({ g, s: score(g) }))
@@ -162,8 +271,10 @@ function bind() {
   $("more").addEventListener("click", () => { shown += 25; render(); });
 }
 
-(async () => {
-  bind();
-  games = await load();
-  if (!prefs.tags.length && games.length) autoTags(); else render();
-})();
+bind();
+$("profileForm").addEventListener("submit", (e) => { e.preventDefault(); loadProfile($("profile").value); });
+$("refresh").addEventListener("click", () => loadProfile($("profile").value, { refresh: true }));
+{
+  const start = new URLSearchParams(location.search).get("u") || localStorage.getItem("completionist-last-profile");
+  if (start) { $("profile").value = start; loadProfile(start); }
+}

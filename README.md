@@ -1,52 +1,45 @@
 # What should I 100% next?
 
-A static GitHub Pages site that ranks your unfinished Steam games by how good a 100% run they'd be for you right now: time left, challenge, your favourite tags, and how far along you already are.
+Type in any public Steam profile and get a ranked list of unfinished games that would make a good 100% run: time left, challenge, your favourite tags, and how far along you already are.
 
-![preview](preview.png)
+Hosted on **Vercel**: the page in `public/` is static, and the small functions in `api/` call the Steam API with a key that stays on the server.
 
 ## How it works
 
-A browser page can't call the Steam Web API itself (no CORS, and the API key would be public), and HowLongToBeat / SteamSpy aren't browser-friendly either. So the work is split in two:
-
-1. **A GitHub Action** (`.github/workflows/update-data.yml`) runs daily, or when you press "Run workflow". It runs `scripts/fetch_data.py`, which uses your API key from a repo secret and writes `data/library.json`. It commits that file (so lookups are cached between runs) and deploys the site.
-2. **The site** (`index.html`, `app.js`, `style.css`, no build step) reads `data/library.json` and does all the ranking in your browser. Sliders and tag choices are saved in localStorage.
-
-Tradeoff: the list is only as fresh as the last Action run (daily by default). Unlocking an achievement won't show until the next run, or until you trigger it manually.
-
-| Data | Source | Notes |
+| Route | What it does | Cache |
 |---|---|---|
-| Owned games, playtime | Steam `GetOwnedGames` | Your profile **and** "Game details" must be public |
-| Your achievements, completed games | Steam `GetPlayerAchievements` | "Completed" = every achievement unlocked |
-| Achievement rarity → challenge | Steam `GetGlobalAchievementPercentagesForApp` | Cached 30 days |
-| Tags | SteamSpy `appdetails` (community tags) | Cached 30 days, 1 request/sec |
-| Time to 100% | HowLongToBeat "Completionist", via `howlongtobeatpy` | Unofficial, can break. Cached 30 days, 150 new lookups per run |
+| `api/profile?q=` | Resolves a profile URL, custom name or SteamID64, returns the owned games | 5 min, browser |
+| `api/progress?steamid=&appids=` | Your unlocked achievements, 40 games per call | 5 min, browser (6 h in localStorage) |
+| `api/game?appid=&name=` | Global achievement rarity, Steam tags, HowLongToBeat times | **1 week on Vercel's CDN**, shared by every visitor |
 
-## Setup (about 5 minutes)
+Because the per-game data is the same for everyone and cached for a week, each game costs Steam and HLTB one lookup per week, however many people use the site.
 
-1. Create a **public** GitHub repo (free GitHub Pages needs public) and push this folder to `main`.
-2. Get a Steam Web API key at https://steamcommunity.com/dev/apikey.
-3. In the repo: **Settings → Secrets and variables → Actions → New repository secret**:
-   - `STEAM_API_KEY`: your key. Only put it here, never in a file or a chat.
-   - `STEAM_ID`: your SteamID64 (17 digits) or your custom profile URL name.
-4. **Settings → Pages → Source: GitHub Actions.**
-5. On Steam: Profile → Edit Profile → Privacy Settings → set **My profile** and **Game details** to Public.
-6. **Actions → "Update Steam data and deploy" → Run workflow.** The first run can take a while with a big library (about 3 s per game for tags and HLTB). Later runs reuse the cache.
+Sources:
+- **Steam Web API**: owned games, your achievements, global unlock %, store tags (`IStoreBrowseService/GetItems` + `IStoreService/GetTagList`).
+- **HowLongToBeat**: "Completionist" time. HLTB has **no official API**. `api/_lib/hltb.js` copies what their site does (same approach as the `howlongtobeatpy` library). It can break when HLTB changes their site, and they may block Vercel's servers. When that happens, games show "time unknown" or a `~` estimate from your own pace.
 
-Until the first run finishes, the site shows `data/sample.json` and says so at the top.
+The profile being looked up must have **My profile** and **Game details** set to Public in Steam's privacy settings.
 
-Heads-up: since the repo is public, `data/library.json` is public too. It holds the same things your public Steam profile shows.
+## Deploy on Vercel
+
+1. Get a Steam Web API key at https://steamcommunity.com/dev/apikey.
+2. On https://vercel.com/new, import this GitHub repo. Framework preset: **Other**. Leave build settings empty (`vercel.json` points the output at `public/`).
+3. Before deploying, open **Environment Variables** and add `STEAM_API_KEY` with your key. Only put it there, never in a file or a chat.
+4. Deploy. Every push to `main` redeploys, and other branches get preview URLs.
+
+Limits to know: Steam allows 100,000 API calls per day per key. A first visit with a 500-game library makes roughly 520 calls, and revisits within 6 hours make 0. Vercel's free Hobby plan is for non-commercial use.
 
 ## How the score works (first version, all tweakable)
 
-- **Time left**: HLTB completionist hours, blended 60/40 between "share of achievements left" and "hours not yet played". Without HLTB, a rough guess from your own pace, shown with `~`. Games with an unknown time get a neutral time score.
-- **Challenge** (0–100): log scale on the rarest *remaining* achievement's global unlock %. 100% of players → 0, 10% → 50, 1% → 100. Labels: chill, easy, moderate, hard, brutal. Rarity is a proxy. A rare achievement can mean grindy or missable rather than hard.
-- **Tags**: favourite tags you pick, weighted by how high they rank on the game. "Pick from my playtime" guesses them from the top tags of the games you played most.
+- **Time left**: HLTB completionist hours, blended 60/40 between "share of achievements left" and "hours not yet played". Without HLTB, a rough guess from your own pace, shown with `~`.
+- **Challenge** (0–100): log scale on the rarest *remaining* achievement's global unlock %. 100% of players → 0, 10% → 50, 1% → 100. Rarity is a proxy. A rare achievement can mean grindy or missable rather than hard.
+- **Tags**: favourite tags you pick, weighted by how high they rank on the game. "Pick from my playtime" guesses them from your most-played games.
 - **Already started**: share of achievements done.
-- The four are combined with the weight sliders. Games with no achievements are skipped. 100% games appear under "Completed games".
+- The four are combined with the weight sliders, which are saved in the browser.
 
 ## Run locally
 
 ```bash
-python -m http.server     # then open http://localhost:8000
-STEAM_API_KEY=... STEAM_ID=... python scripts/fetch_data.py   # optional, to refresh data locally
+STEAM_API_KEY=your_key npm run dev    # http://localhost:3000, no dependencies needed
+# or: npx vercel dev
 ```

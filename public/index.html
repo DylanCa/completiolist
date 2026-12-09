@@ -9,11 +9,17 @@
 <body>
   <header>
     <h1>What should I 100% next?</h1>
-    <p id="meta" class="muted">Loading your library…</p>
+    <form id="profileForm" class="profile">
+      <input id="profile" type="text" placeholder="Steam profile URL, custom URL name or SteamID64" autocomplete="off" required>
+      <button type="submit">Load games</button>
+      <button type="button" id="refresh" class="link" hidden>refresh</button>
+    </form>
+    <p id="meta" class="muted">Enter a Steam profile. It needs Game details set to Public.</p>
+    <div id="loadbar" class="bar loadbar" hidden><span></span></div>
   </header>
 
   <main>
-    <section id="controls" class="panel">
+    <section id="controls" hidden class="panel">
       <div class="control">
         <label for="hours">Time I want to spend: <strong><span id="hoursOut"></span> h</strong></label>
         <input id="hours" type="range" min="2" max="150" step="1">
@@ -40,6 +46,7 @@
       </div>
     </section>
 
+    <div id="results" hidden>
     <section>
       <h2>Suggestions</h2>
       <ol id="list" class="cards"></ol>
@@ -52,10 +59,11 @@
         <ul id="done" class="done"></ul>
       </details>
     </section>
+    </div>
   </main>
 
   <footer class="muted">
-    Data: Steam Web API, SteamSpy tags, HowLongToBeat completionist times. Challenge is estimated from global achievement rarity.
+    Data: Steam Web API and Steam tags, HowLongToBeat completionist times (unofficial). Challenge is estimated from global achievement rarity.
   </footer>
   <script src="app.js"></script>
 </body>

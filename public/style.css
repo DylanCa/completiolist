@@ -43,3 +43,11 @@ footer { padding: 30px 16px; font-size: 13px; }
   .card img { display: none; }
   .done { columns: 1; }
 }
+.profile { display: flex; gap: 8px; margin: 12px 0 6px; flex-wrap: wrap; }
+.profile input { flex: 1; min-width: 240px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font: inherit; }
+.profile button[type=submit] { background: var(--accent); color: var(--bg); border: 0; border-radius: 8px; padding: 0 16px; font: inherit; font-weight: 600; cursor: pointer; }
+.profile button:disabled { opacity: .5; cursor: wait; }
+.loadbar { margin-bottom: 8px; } .loadbar span { background: var(--accent); width: 0; transition: width .2s; }
+.error { color: var(--bad); }
+.who { display: inline-flex; align-items: center; gap: 8px; } .who img { width: 24px; height: 24px; border-radius: 4px; }
+[hidden] { display: none !important; }
