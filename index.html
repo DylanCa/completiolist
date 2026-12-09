@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What should I 100% next?</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>What should I 100% next?</h1>
+    <p id="meta" class="muted">Loading your library…</p>
+  </header>
+
+  <main>
+    <section id="controls" class="panel">
+      <div class="control">
+        <label for="hours">Time I want to spend: <strong><span id="hoursOut"></span> h</strong></label>
+        <input id="hours" type="range" min="2" max="150" step="1">
+      </div>
+      <div class="control">
+        <label for="diff">Challenge I want: <strong id="diffOut"></strong></label>
+        <input id="diff" type="range" min="0" max="100" step="5">
+      </div>
+      <div class="control weights">
+        <span>How much each counts</span>
+        <label>Time <input id="wTime" type="range" min="0" max="10"></label>
+        <label>Challenge <input id="wDiff" type="range" min="0" max="10"></label>
+        <label>Tags <input id="wTags" type="range" min="0" max="10"></label>
+        <label>Already started <input id="wProg" type="range" min="0" max="10"></label>
+      </div>
+      <div class="control toggles">
+        <label><input id="onlyKnown" type="checkbox"> Only games with a known time to 100%</label>
+        <label><input id="hideUnplayed" type="checkbox"> Hide games I never launched</label>
+        <label><input id="search" type="search" placeholder="Filter by name"></label>
+      </div>
+      <div class="control">
+        <span>Favourite tags <button id="autoTags" class="link">pick from my playtime</button> <button id="clearTags" class="link">clear</button></span>
+        <div id="tags" class="chips"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Suggestions</h2>
+      <ol id="list" class="cards"></ol>
+      <button id="more" class="link">Show more</button>
+    </section>
+
+    <section>
+      <details>
+        <summary id="doneSummary">Completed games</summary>
+        <ul id="done" class="done"></ul>
+      </details>
+    </section>
+  </main>
+
+  <footer class="muted">
+    Data: Steam Web API, SteamSpy tags, HowLongToBeat completionist times. Challenge is estimated from global achievement rarity.
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

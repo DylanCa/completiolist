@@ -1,0 +1,407 @@
+{
+"generated_at": "2026-12-09T05:00:00+00:00",
+"games": [
+{
+"appid": 367520,
+"name": "Hollow Knight",
+"playtime_h": 21.2,
+"ach_total": 63,
+"ach_done": 13,
+"tags": [
+"Metroidvania",
+"Souls-like",
+"Difficult",
+"Platformer",
+"2D",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 52,
+"rarest_pct": 0.96,
+"rarest_left_pct": 9.17,
+"hltb": {
+"found": true,
+"completionist": 62
+}
+},
+{
+"appid": 413150,
+"name": "Stardew Valley",
+"playtime_h": 16.9,
+"ach_total": 40,
+"ach_done": 2,
+"tags": [
+"Farming Sim",
+"Life Sim",
+"Relaxing",
+"Pixel Graphics",
+"RPG",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 78,
+"rarest_pct": 0.6,
+"rarest_left_pct": 2.76,
+"hltb": {
+"found": true,
+"completionist": 150
+}
+},
+{
+"appid": 504230,
+"name": "Celeste",
+"playtime_h": 34.3,
+"ach_total": 32,
+"ach_done": 32,
+"tags": [
+"Precision Platformer",
+"Difficult",
+"Pixel Graphics",
+"Indie",
+"Great Soundtrack",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 0,
+"rarest_pct": 0.61,
+"rarest_left_pct": null,
+"hltb": {
+"found": true,
+"completionist": 38
+}
+},
+{
+"appid": 1145360,
+"name": "Hades",
+"playtime_h": 60.7,
+"ach_total": 49,
+"ach_done": 5,
+"tags": [
+"Roguelike",
+"Action Roguelite",
+"Hack and Slash",
+"Mythology",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 66,
+"rarest_pct": 0.55,
+"rarest_left_pct": 4.81,
+"hltb": {
+"found": true,
+"completionist": 95
+}
+},
+{
+"appid": 620,
+"name": "Portal 2",
+"playtime_h": 45.7,
+"ach_total": 51,
+"ach_done": 51,
+"tags": [
+"Puzzle",
+"Co-op",
+"First-Person",
+"Comedy",
+"Sci-fi",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 0,
+"rarest_pct": 0.4,
+"rarest_left_pct": null,
+"hltb": {
+"found": true,
+"completionist": 22
+}
+},
+{
+"appid": 1057090,
+"name": "Ori and the Will of the Wisps",
+"playtime_h": 24.8,
+"ach_total": 46,
+"ach_done": 26,
+"tags": [
+"Metroidvania",
+"Platformer",
+"Beautiful",
+"Atmospheric",
+"2D",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 77,
+"difficulty_left": 29,
+"rarest_pct": 2.95,
+"rarest_left_pct": 25.82,
+"hltb": {
+"found": true,
+"completionist": 20
+}
+},
+{
+"appid": 646570,
+"name": "Slay the Spire",
+"playtime_h": 85.6,
+"ach_total": 46,
+"ach_done": 46,
+"tags": [
+"Card Game",
+"Roguelike",
+"Deckbuilding",
+"Strategy",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 87,
+"difficulty_left": 0,
+"rarest_pct": 1.86,
+"rarest_left_pct": null,
+"hltb": {
+"found": true,
+"completionist": 180
+}
+},
+{
+"appid": 588650,
+"name": "Dead Cells",
+"playtime_h": 79.9,
+"ach_total": 122,
+"ach_done": 122,
+"tags": [
+"Roguelite",
+"Metroidvania",
+"Action",
+"Difficult",
+"Pixel Graphics",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 0,
+"rarest_pct": 0.72,
+"rarest_left_pct": null,
+"hltb": {
+"found": true,
+"completionist": 300
+}
+},
+{
+"appid": 1055540,
+"name": "A Short Hike",
+"playtime_h": 35.8,
+"ach_total": 7,
+"ach_done": 7,
+"tags": [
+"Exploration",
+"Relaxing",
+"Cute",
+"Adventure",
+"Pixel Graphics",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 47,
+"difficulty_left": 0,
+"rarest_pct": 11.39,
+"rarest_left_pct": null,
+"hltb": {
+"found": true,
+"completionist": 4
+}
+},
+{
+"appid": 1135690,
+"name": "Unpacking",
+"playtime_h": 79.6,
+"ach_total": 34,
+"ach_done": 34,
+"tags": [
+"Puzzle",
+"Relaxing",
+"Cozy",
+"Pixel Graphics",
+"Story Rich",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 0,
+"rarest_pct": 0.96,
+"rarest_left_pct": null,
+"hltb": {
+"found": true,
+"completionist": 6
+}
+},
+{
+"appid": 1794680,
+"name": "Vampire Survivors",
+"playtime_h": 17.2,
+"ach_total": 211,
+"ach_done": 183,
+"tags": [
+"Bullet Heaven",
+"Roguelite",
+"Pixel Graphics",
+"Action",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 18,
+"rarest_pct": 0.63,
+"rarest_left_pct": 43.42,
+"hltb": {
+"found": true,
+"completionist": 40
+}
+},
+{
+"appid": 1030300,
+"name": "Hollow Knight: Silksong",
+"playtime_h": 72.2,
+"ach_total": 60,
+"ach_done": 17,
+"tags": [
+"Metroidvania",
+"Souls-like",
+"Difficult",
+"Platformer",
+"2D",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 46,
+"rarest_pct": 0.69,
+"rarest_left_pct": 12.29,
+"hltb": {
+"found": false
+}
+},
+{
+"appid": 268910,
+"name": "Cuphead",
+"playtime_h": 54.0,
+"ach_total": 28,
+"ach_done": 4,
+"tags": [
+"Difficult",
+"Boss Rush",
+"Platformer",
+"Co-op",
+"Hand-drawn",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 74,
+"difficulty_left": 47,
+"rarest_pct": 3.35,
+"rarest_left_pct": 11.3,
+"hltb": {
+"found": true,
+"completionist": 35
+}
+},
+{
+"appid": 210970,
+"name": "The Witness",
+"playtime_h": 44.8,
+"ach_total": 1,
+"ach_done": 0,
+"tags": [
+"Puzzle",
+"Exploration",
+"Open World",
+"First-Person",
+"Atmospheric",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 29,
+"difficulty_left": 29,
+"rarest_pct": 26.24,
+"rarest_left_pct": 26.24,
+"hltb": {
+"found": true,
+"completionist": 80
+}
+},
+{
+"appid": 553420,
+"name": "Tunic",
+"playtime_h": 4.9,
+"ach_total": 14,
+"ach_done": 4,
+"tags": [
+"Souls-like",
+"Adventure",
+"Exploration",
+"Cute",
+"Isometric",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 60,
+"difficulty_left": 38,
+"rarest_pct": 6.44,
+"rarest_left_pct": 17.07,
+"hltb": {
+"found": true,
+"completionist": 28
+}
+},
+{
+"appid": 105600,
+"name": "Terraria",
+"playtime_h": 26.6,
+"ach_total": 115,
+"ach_done": 72,
+"tags": [
+"Sandbox",
+"Survival",
+"Crafting",
+"2D",
+"Multiplayer",
+"Indie",
+"Singleplayer"
+],
+"difficulty": 100,
+"difficulty_left": 33,
+"rarest_pct": 0.74,
+"rarest_left_pct": 21.89,
+"hltb": {
+"found": true,
+"completionist": 250
+}
+},
+{
+"appid": 1659040,
+"name": "Hitman 3",
+"playtime_h": 50.7,
+"ach_total": 0,
+"ach_done": 0,
+"tags": [
+"Stealth",
+"Assassin",
+"Action",
+"Third Person",
+"Puzzle",
+"Indie",
+"Singleplayer"
+],
+"difficulty": null,
+"difficulty_left": 0,
+"rarest_pct": null,
+"rarest_left_pct": null,
+"hltb": {
+"found": false
+}
+}
+]
+}
